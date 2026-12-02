@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from './api/client.js';
+import Header from './components/Header.jsx';
+import BottomNav from './components/BottomNav.jsx';
+import DailyEntryTab from './components/DailyEntryTab.jsx';
+import DayEntrySheet from './components/DayEntrySheet.jsx';
+import SummaryTab from './components/SummaryTab.jsx';
+import InvoicePreviewSheet from './components/InvoicePreviewSheet.jsx';
+import PaymentsTab from './components/PaymentsTab.jsx';
+import PaymentSheet from './components/PaymentSheet.jsx';
+import CustomersTab from './components/CustomersTab.jsx';
+import CustomerSheet from './components/CustomerSheet.jsx';
+import { currentMonthStr } from './utils/calculations.js';
+import {
+  buildPdf,
+  buildWorkbook,
+  deliverBlob,
+  fileNameFor,
+  triggerDownload,
+} from './utils/exports.js';
+
+export default function App() {
+  const [db, setDb] = useState({
+    shop: { name: '', phone: '' },
+    cur: null,
+    customers: [],
+    month: null,
+    months: [],
+    billedByMonth: {},
+    entries: {},
+    pay: [],
+    inv: {},
+    fy: {},
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('entry');
+  const [month, setMonth] = useState(() => currentMonthStr());
+  const [sheet, setSheet] = useState(null);
+  const [message, setMessage] = useState('');
+
+  const loadState = useCallback(async (customerId, monthOverride) => {
+    try {
+      const data = await api.getState(customerId, monthOverride);
+      setDb(data);
+      if (data.month) setMonth(data.month);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Could not load data from server.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadState();
+  }, [loadState]);
+
+  const currentCustomer = db.customers.find((c) => c.id === db.cur) || null;
+
+  const handleSelectCustomer = async (customerId) => {
+    setMessage('');
+    await api.setCurrentCustomer(customerId);
+    await loadState(customerId, month);
+  };
+
+  const handleChangeMonth = async (newMonth) => {
+    setMessage('');
+    setMonth(newMonth);
+    try {
+      await api.setCurrentMonth(newMonth);
+    } catch {
+      // ignore persistence failure; the selected month still applies locally
+    }
+    await loadState(db.cur, newMonth);
+  };
+
+  const handleSelectTab = (nextTab) => {
+    setMessage('');
+    setTab(nextTab);
+  };
+
+  const handleSaveDay = async (date, payload) => {
+    if (!currentCustomer) return;
+    await api.saveDayEntry(currentCustomer.id, date, payload);
+    setSheet(null);
+    await loadState(currentCustomer.id, month);
+  };
+
+  const handleClearDay = async (date) => {
+    if (!currentCustomer) return;
+    await api.clearDayEntry(currentCustomer.id, date);
+    setSheet(null);
+    await loadState(currentCustomer.id, month);
+  };
+
+  const ensureAssignedInvoice = async () => {
+    if (!currentCustomer) return '';
+    const key = `${currentCustomer.id}|${month}`;
+    if (db.inv[key]) return db.inv[key];
+
+    const res = await api.assignInvoice(currentCustomer.id, month);
+    setDb((prev) => ({
+      ...prev,
+      inv: { ...prev.inv, [key]: res.invoiceNo },
+      fy: res.fy ? { ...prev.fy, [res.fy]: res.fyCount } : prev.fy,
+    }));
+    return res.invoiceNo;
+  };
+
+  const handleSharePdf = async () => {
+    if (!currentCustomer) return;
+    try {
+      const invNo = await ensureAssignedInvoice();
+      const doc = buildPdf({
+        customer: currentCustomer,
+        shop: db.shop,
+        month,
+        entries: db.entries,
+        invNo,
+      });
+      const blob = doc.output('blob');
+      const status = await deliverBlob(
+        blob,
+        fileNameFor(currentCustomer.name, month, 'pdf'),
+        'application/pdf',
+        month
+      );
+      if (status) setMessage(status);
+    } catch (err) {
+      setMessage(`Could not make PDF: ${err.message || err}`);
+    }
+  };
+
+  const handleSavePdf = async () => {
+    if (!currentCustomer) return;
+    try {
+      const invNo = await ensureAssignedInvoice();
+      const doc = buildPdf({
+        customer: currentCustomer,
+        shop: db.shop,
+        month,
+        entries: db.entries,
+        invNo,
+      });
+      const blob = doc.output('blob');
+      triggerDownload(blob, fileNameFor(currentCustomer.name, month, 'pdf'));
+      setMessage('File downloaded.');
+    } catch (err) {
+      setMessage(err.message || 'Save failed');
+    }
+  };
+
+  const handleExportXlsx = async () => {
+    if (!currentCustomer) return;
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    try {
+      const invNo = await ensureAssignedInvoice();
+      const wb = await buildWorkbook({
+        customer: currentCustomer,
+        shop: db.shop,
+        month,
+        entries: db.entries,
+        pay: db.pay,
+        invNo,
+      });
+      const buffer = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type });
+      const status = await deliverBlob(
+        blob,
+        fileNameFor(currentCustomer.name, month, 'xlsx'),
+        type,
+        month
+      );
+      if (status) setMessage(status);
+    } catch (err) {
+      setMessage(`Excel export failed: ${err.message || err}`);
+    }
+  };
+
+  const handleSavePayment = async (id, payload) => {
+    if (id) {
+      await api.updatePayment(id, payload);
+    } else {
+      await api.createPayment(payload);
+    }
+    setSheet(null);
+    await loadState(currentCustomer?.id, month);
+  };
+
+  const handleDeletePayment = async (id) => {
+    await api.deletePayment(id);
+    setSheet(null);
+    await loadState(currentCustomer?.id, month);
+  };
+
+  const handleSaveShop = async (shopPayload) => {
+    await api.updateShop(shopPayload);
+    await loadState(currentCustomer?.id, month);
+  };
+
+  const handleSaveCustomer = async (id, payload) => {
+    if (id) {
+      await api.updateCustomer(id, payload);
+      setSheet(null);
+      await loadState(id, month);
+    } else {
+      const created = await api.createCustomer(payload);
+      setSheet(null);
+      await loadState(created.id, month);
+    }
+  };
+
+  const handleDeleteCustomer = async (id) => {
+    const res = await api.deleteCustomer(id);
+    setSheet(null);
+    await loadState(res.nextCustomerId, month);
+  };
+
+  const renderMain = () => {
+    if (loading) {
+      return <div className="card mut">Loading...</div>;
+    }
+    if (error) {
+      return (
+        <div className="card">
+          <b>Connection error</b>
+          <p className="mut">{error}</p>
+          <button type="button" className="btn full" onClick={() => loadState(db.cur, month)}>
+            Retry
+          </button>
+        </div>
+      );
+    }
+    if (tab === 'cust') {
+      return (
+        <CustomersTab
+          shop={db.shop}
+          customers={db.customers}
+          onSaveShop={handleSaveShop}
+          onEditCustomer={(id) => setSheet({ type: 'customer', customerId: id })}
+        />
+      );
+    }
+    if (!currentCustomer) {
+      return (
+        <div className="card">
+          <b>Welcome!</b>
+          <p className="mut">Add your first customer to start recording daily work.</p>
+          <button
+            type="button"
+            className="btn full"
+            onClick={() => {
+              setTab('cust');
+              setSheet({ type: 'customer', customerId: null });
+            }}
+          >
+            Add customer
+          </button>
+        </div>
+      );
+    }
+    if (tab === 'entry') {
+      return (
+        <DailyEntryTab
+          customer={currentCustomer}
+          month={month}
+          entries={db.entries}
+          onOpenDay={(date) => setSheet({ type: 'day', date })}
+        />
+      );
+    }
+    if (tab === 'pay') {
+      return (
+        <PaymentsTab
+          customer={currentCustomer}
+          pay={db.pay}
+          inv={db.inv}
+          months={db.months}
+          billedByMonth={db.billedByMonth}
+          onOpenPay={(paymentId, initialMonth) =>
+            setSheet({ type: 'payment', paymentId, initialMonth })
+          }
+        />
+      );
+    }
+    return (
+      <SummaryTab
+        customer={currentCustomer}
+        month={month}
+        entries={db.entries}
+        pay={db.pay}
+        inv={db.inv}
+        fy={db.fy}
+        message={message}
+        onPreview={() => {
+          setMessage('');
+          setSheet({ type: 'preview' });
+        }}
+        onSharePdf={handleSharePdf}
+        onSavePdf={handleSavePdf}
+        onExportXlsx={handleExportXlsx}
+        onRecordPayment={() => setSheet({ type: 'payment', paymentId: null, initialMonth: month })}
+      />
+    );
+  };
+
+  return (
+    <>
+      <Header
+        customers={db.customers}
+        currentId={db.cur}
+        month={month}
+        onSelectCustomer={handleSelectCustomer}
+        onChangeMonth={handleChangeMonth}
+      />
+
+      <main id="main">{renderMain()}</main>
+
+      <BottomNav tab={tab} onSelectTab={handleSelectTab} />
+
+      {sheet?.type === 'day' && currentCustomer ? (
+        <DayEntrySheet
+          customer={currentCustomer}
+          date={sheet.date}
+          entries={db.entries}
+          onClose={() => setSheet(null)}
+          onSave={handleSaveDay}
+          onClear={handleClearDay}
+        />
+      ) : null}
+
+      {sheet?.type === 'preview' && currentCustomer ? (
+        <InvoicePreviewSheet
+          customer={currentCustomer}
+          shop={db.shop}
+          month={month}
+          entries={db.entries}
+          inv={db.inv}
+          fy={db.fy}
+          message={message}
+          onClose={() => setSheet(null)}
+          onSharePdf={handleSharePdf}
+          onSavePdf={handleSavePdf}
+        />
+      ) : null}
+
+      {sheet?.type === 'payment' && currentCustomer ? (
+        <PaymentSheet
+          customer={currentCustomer}
+          month={month}
+          pay={db.pay}
+          inv={db.inv}
+          months={db.months}
+          billedByMonth={db.billedByMonth}
+          paymentId={sheet.paymentId}
+          initialMonth={sheet.initialMonth}
+          onClose={() => setSheet(null)}
+          onSave={handleSavePayment}
+          onDelete={handleDeletePayment}
+        />
+      ) : null}
+
+      {sheet?.type === 'customer' ? (
+        <CustomerSheet
+          customer={db.customers.find((c) => c.id === sheet.customerId) || null}
+          onClose={() => setSheet(null)}
+          onSave={handleSaveCustomer}
+          onDelete={handleDeleteCustomer}
+        />
+      ) : null}
+    </>
+  );
+}

@@ -60,8 +60,12 @@ export default function App() {
 
   const handleSelectCustomer = async (customerId) => {
     setMessage('');
-    await api.setCurrentCustomer(customerId);
-    await loadState(customerId, month);
+    try {
+      await api.setCurrentCustomer(customerId);
+      await loadState(customerId, month);
+    } catch (err) {
+      setMessage(err.message || 'Could not select customer.');
+    }
   };
 
   const handleChangeMonth = async (newMonth) => {
@@ -69,8 +73,8 @@ export default function App() {
     setMonth(newMonth);
     try {
       await api.setCurrentMonth(newMonth);
-    } catch {
-      // ignore persistence failure; the selected month still applies locally
+    } catch (err) {
+      setMessage(err.message || 'Could not save the selected month.');
     }
     await loadState(db.cur, newMonth);
   };
@@ -314,6 +318,8 @@ export default function App() {
         onSelectCustomer={handleSelectCustomer}
         onChangeMonth={handleChangeMonth}
       />
+
+      {message ? <div className="global-msg">{message}</div> : null}
 
       <main id="main">{renderMain()}</main>
 

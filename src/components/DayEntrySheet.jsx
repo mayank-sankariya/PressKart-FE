@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { S } from '../constants/services.js';
 import { dayAmt, fmtD, rt } from '../utils/calculations.js';
+import { validateDayForm } from '../utils/validation.js';
 
 export default function DayEntrySheet({ customer, date, entries, onClose, onSave, onClear }) {
   const existing = entries[date] || {};
@@ -10,6 +11,7 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
   const [rates, setRates] = useState(() =>
     Object.fromEntries(S.map((s) => [s[0], String(rt(customer, existing, s[0], date, entries))]))
   );
+  const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
   const numericCounts = Object.fromEntries(
@@ -19,26 +21,42 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
     S.map((s) => [s[0], Math.max(0, parseFloat(rates[s[0]]) || 0)])
   );
 
+  const clearError = (key) => {
+    setErrors((prev) => (prev[key] || prev.form ? { ...prev, [key]: '', form: '' } : prev));
+  };
+
   const stepQty = (key, delta) => {
     setCounts((prev) => ({
       ...prev,
-      [key]: String(Math.max(0, (parseInt(prev[key], 10) || 0) + delta)),
+      [key]: String(Math.max(0, Math.min(100000, (parseInt(prev[key], 10) || 0) + delta))),
     }));
+    clearError(key);
   };
 
   const stepRate = (key, delta) => {
     setRates((prev) => ({
       ...prev,
-      [key]: String(Math.max(0, Math.round(((parseFloat(prev[key]) || 0) + delta) * 100) / 100)),
+      [key]: String(
+        Math.max(0, Math.min(100000, Math.round(((parseFloat(prev[key]) || 0) + delta) * 100) / 100))
+      ),
     }));
+    clearError(`rates.${key}`);
   };
 
   const totalAmount = dayAmt(customer, { ...numericCounts, r: numericRates }, entries, date);
 
   const handleSave = async () => {
+    const nextErrors = validateDayForm(counts, rates);
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      return;
+    }
+
     setSaving(true);
     try {
       await onSave(date, { ...numericCounts, r: numericRates });
+    } catch (err) {
+      setErrors(err.fields && Object.keys(err.fields).length ? err.fields : { form: err.message });
     } finally {
       setSaving(false);
     }
@@ -48,6 +66,8 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
     setSaving(true);
     try {
       await onClear(date);
+    } catch (err) {
+      setErrors({ form: err.message });
     } finally {
       setSaving(false);
     }
@@ -68,8 +88,10 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
         {S.map((s) => {
           const key = s[0];
           const label = s[1];
+          const countErr = errors[key];
+          const rateErr = errors[`rates.${key}`];
           return (
-            <div className="st" key={key}>
+            <div className="st" key={key} style={{ alignItems: 'flex-start' }}>
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <b>{label}</b>
                 <span className="mut">Number of clothes</span>
@@ -82,17 +104,17 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
                     inputMode="numeric"
                     min="0"
                     value={counts[key]}
-                    onChange={(e) =>
-                      setCounts((prev) => ({
-                        ...prev,
-                        [key]: e.target.value,
-                      }))
-                    }
+                    style={countErr ? { borderColor: 'var(--bad)' } : undefined}
+                    onChange={(e) => {
+                      setCounts((prev) => ({ ...prev, [key]: e.target.value }));
+                      clearError(key);
+                    }}
                   />
                   <button type="button" onClick={() => stepQty(key, 1)}>
                     +
                   </button>
                 </span>
+                {countErr ? <span className="err">{countErr}</span> : null}
               </span>
 
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
@@ -109,21 +131,23 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
                     step="any"
                     className="rt"
                     value={rates[key]}
-                    onChange={(e) =>
-                      setRates((prev) => ({
-                        ...prev,
-                        [key]: e.target.value,
-                      }))
-                    }
+                    style={rateErr ? { borderColor: 'var(--bad)' } : undefined}
+                    onChange={(e) => {
+                      setRates((prev) => ({ ...prev, [key]: e.target.value }));
+                      clearError(`rates.${key}`);
+                    }}
                   />
                   <button type="button" className="mini" onClick={() => stepRate(key, 1)}>
                     +
                   </button>
                 </span>
+                {rateErr ? <span className="err">{rateErr}</span> : null}
               </span>
             </div>
           );
         })}
+
+        {errors.form ? <div className="err" style={{ marginTop: 8 }}>{errors.form}</div> : null}
 
         <div className="st">
           <b>Total</b>
@@ -144,7 +168,7 @@ export default function DayEntrySheet({ customer, date, entries, onClose, onSave
             onClick={handleSave}
             disabled={saving}
           >
-            Save
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>

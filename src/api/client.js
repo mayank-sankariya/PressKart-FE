@@ -8,13 +8,17 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
+    let fields = {};
     try {
       const data = await res.json();
       if (data?.error) msg = data.error;
+      if (data?.errors && typeof data.errors === 'object') fields = data.errors;
     } catch {
-      // ignore non-json error body
+      msg = `Request failed (${res.status})`;
     }
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.fields = fields;
+    throw err;
   }
   return res.json();
 }

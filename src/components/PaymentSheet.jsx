@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PM } from '../constants/services.js';
 import { monthLabel, pad, paidFor } from '../utils/calculations.js';
+import { validatePaymentForm } from '../utils/validation.js';
 
 export default function PaymentSheet({
   customer,
@@ -39,33 +40,44 @@ export default function PaymentSheet({
   const [otherMode, setOtherMode] = useState(existing && !knownMode ? existing.mode : '');
   const [selectedMo, setSelectedMo] = useState(cm || '');
   const [note, setNote] = useState(existing?.note || '');
-  const [amtError, setAmtError] = useState(false);
+  const [errors, setErrors] = useState({});
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const clearError = (key) => {
+    setErrors((prev) => (prev[key] || prev.form ? { ...prev, [key]: '', form: '' } : prev));
+  };
+
   const handleMonthChange = (val) => {
     setSelectedMo(val);
+    clearError('mo');
     if (!existing && val) {
       setAmt(String(Math.max(0, billed(val) - paidFor(customer, val, pay))));
     }
   };
 
   const handleSave = async () => {
-    const parsedAmt = parseFloat(amt);
-    if (!(parsedAmt > 0) || !date) {
-      setAmtError(true);
+    const payload = {
+      customerId: customer.id,
+      date,
+      amt,
+      mode: modeSel === 'Other' ? otherMode.trim() || 'Other' : modeSel,
+      mo: selectedMo,
+      note: note.trim(),
+    };
+
+    const nextErrors = validatePaymentForm(payload);
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       return;
     }
+
+    const parsedAmt = parseFloat(amt);
     setSaving(true);
     try {
-      await onSave(existing?.id || null, {
-        customerId: customer.id,
-        date,
-        amt: parsedAmt,
-        mode: modeSel === 'Other' ? otherMode.trim() || 'Other' : modeSel,
-        mo: selectedMo,
-        note: note.trim(),
-      });
+      await onSave(existing?.id || null, { ...payload, amt: parsedAmt });
+    } catch (err) {
+      setErrors(err.fields && Object.keys(err.fields).length ? err.fields : { form: err.message });
     } finally {
       setSaving(false);
     }
@@ -79,6 +91,8 @@ export default function PaymentSheet({
     setSaving(true);
     try {
       await onDelete(existing.id);
+    } catch (err) {
+      setErrors({ form: err.message });
     } finally {
       setSaving(false);
     }
@@ -99,43 +113,70 @@ export default function PaymentSheet({
         <div className="grid">
           <div>
             <label>Date</label>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input
+              type="date"
+              value={date}
+              style={errors.date ? { borderColor: 'var(--bad)' } : undefined}
+              onChange={(e) => {
+                setDate(e.target.value);
+                clearError('date');
+              }}
+            />
+            {errors.date ? <div className="err">{errors.date}</div> : null}
           </div>
           <div>
             <label>Amount (Rs.)</label>
             <input
               type="number"
               inputMode="decimal"
+              min="0"
+              step="any"
               value={amt}
-              style={amtError ? { borderColor: 'var(--bad)' } : undefined}
+              style={errors.amt ? { borderColor: 'var(--bad)' } : undefined}
               onChange={(e) => {
-                setAmtError(false);
                 setAmt(e.target.value);
+                clearError('amt');
               }}
             />
+            {errors.amt ? <div className="err">{errors.amt}</div> : null}
           </div>
         </div>
 
         <label>Received by</label>
-        <select value={modeSel} onChange={(e) => setModeSel(e.target.value)}>
+        <select
+          value={modeSel}
+          style={errors.mode ? { borderColor: 'var(--bad)' } : undefined}
+          onChange={(e) => {
+            setModeSel(e.target.value);
+            clearError('mode');
+          }}
+        >
           {PM.map((m) => (
             <option key={m} value={m}>
               {m}
             </option>
           ))}
         </select>
+        {errors.mode ? <div className="err">{errors.mode}</div> : null}
 
         {modeSel === 'Other' ? (
           <input
             placeholder="Mode name (e.g. Paytm, Cheque)"
             value={otherMode}
-            onChange={(e) => setOtherMode(e.target.value)}
-            style={{ marginTop: 6 }}
+            onChange={(e) => {
+              setOtherMode(e.target.value);
+              clearError('mode');
+            }}
+            style={{ marginTop: 6, ...(errors.mode ? { borderColor: 'var(--bad)' } : {}) }}
           />
         ) : null}
 
         <label>Against invoice / month</label>
-        <select value={selectedMo} onChange={(e) => handleMonthChange(e.target.value)}>
+        <select
+          value={selectedMo}
+          style={errors.mo ? { borderColor: 'var(--bad)' } : undefined}
+          onChange={(e) => handleMonthChange(e.target.value)}
+        >
           <option value="">On account / advance</option>
           {ms.map((mm) => (
             <option key={mm} value={mm}>
@@ -145,9 +186,19 @@ export default function PaymentSheet({
             </option>
           ))}
         </select>
+        {errors.mo ? <div className="err">{errors.mo}</div> : null}
 
         <label>Note (UPI ref, cheque no., part payment…)</label>
-        <input value={note} onChange={(e) => setNote(e.target.value)} />
+        <input
+          value={note}
+          style={errors.note ? { borderColor: 'var(--bad)' } : undefined}
+          onChange={(e) => {
+            setNote(e.target.value);
+            clearError('note');
+          }}
+        />
+        {errors.note ? <div className="err">{errors.note}</div> : null}
+        {errors.form ? <div className="err" style={{ marginTop: 8 }}>{errors.form}</div> : null}
 
         <div className="row" style={{ marginTop: 12 }}>
           <button type="button" className="btn alt" onClick={onClose} disabled={saving}>
@@ -165,7 +216,7 @@ export default function PaymentSheet({
             onClick={handleSave}
             disabled={saving}
           >
-            Save
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>

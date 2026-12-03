@@ -1,7 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  Container,
+  Snackbar,
+  Typography,
+  CssBaseline,
+} from '@mui/material';
+import { ThemeProvider } from '@mui/material/styles';
 import { api } from './api/client.js';
 import Header from './components/Header.jsx';
-import BottomNav from './components/BottomNav.jsx';
+import BottomNav, { DesktopTabs } from './components/BottomNav.jsx';
 import DailyEntryTab from './components/DailyEntryTab.jsx';
 import DayEntrySheet from './components/DayEntrySheet.jsx';
 import SummaryTab from './components/SummaryTab.jsx';
@@ -18,6 +31,17 @@ import {
   fileNameFor,
   triggerDownload,
 } from './utils/exports.js';
+import { createAppTheme } from './theme.js';
+
+function messageSeverity(text) {
+  return /error|could not|failed|invalid|offline/i.test(text) ? 'error' : 'success';
+}
+
+function readInitialMode() {
+  const saved = localStorage.getItem('presskart-theme');
+  if (saved === 'light' || saved === 'dark') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 export default function App() {
   const [db, setDb] = useState({
@@ -38,6 +62,13 @@ export default function App() {
   const [month, setMonth] = useState(() => currentMonthStr());
   const [sheet, setSheet] = useState(null);
   const [message, setMessage] = useState('');
+  const [mode, setMode] = useState(readInitialMode);
+
+  const theme = useMemo(() => createAppTheme(mode), [mode]);
+
+  useEffect(() => {
+    localStorage.setItem('presskart-theme', mode);
+  }, [mode]);
 
   const loadState = useCallback(async (customerId, monthOverride) => {
     try {
@@ -56,7 +87,13 @@ export default function App() {
     loadState();
   }, [loadState]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab]);
+
   const currentCustomer = db.customers.find((c) => c.id === db.cur) || null;
+
+  const handleToggleMode = () => setMode((m) => (m === 'dark' ? 'light' : 'dark'));
 
   const handleSelectCustomer = async (customerId) => {
     setMessage('');
@@ -69,6 +106,7 @@ export default function App() {
   };
 
   const handleChangeMonth = async (newMonth) => {
+    if (!newMonth) return;
     setMessage('');
     setMonth(newMonth);
     try {
@@ -223,17 +261,24 @@ export default function App() {
 
   const renderMain = () => {
     if (loading) {
-      return <div className="card mut">Loading...</div>;
+      return (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
+          <CircularProgress />
+        </Box>
+      );
     }
     if (error) {
       return (
-        <div className="card">
-          <b>Connection error</b>
-          <p className="mut">{error}</p>
-          <button type="button" className="btn full" onClick={() => loadState(db.cur, month)}>
-            Retry
-          </button>
-        </div>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={() => loadState(db.cur, month)}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       );
     }
     if (tab === 'cust') {
@@ -248,20 +293,29 @@ export default function App() {
     }
     if (!currentCustomer) {
       return (
-        <div className="card">
-          <b>Welcome!</b>
-          <p className="mut">Add your first customer to start recording daily work.</p>
-          <button
-            type="button"
-            className="btn full"
-            onClick={() => {
-              setTab('cust');
-              setSheet({ type: 'customer', customerId: null });
-            }}
-          >
-            Add customer
-          </button>
-        </div>
+        <Card variant="outlined">
+          <CardContent sx={{ textAlign: 'center', py: { xs: 5, sm: 8 }, px: { xs: 2, sm: 4 } }}>
+            <Typography variant="overline" color="text.secondary">
+              Welcome to PressKart
+            </Typography>
+            <Typography variant="h4" sx={{ mt: 1 }}>
+              Set up your first customer
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 1.5, mb: 3, mx: 'auto', maxWidth: 420 }}>
+              Add a customer to start recording daily work, invoices and payments.
+            </Typography>
+            <Button
+              variant="contained"
+              size="large"
+              onClick={() => {
+                setTab('cust');
+                setSheet({ type: 'customer', customerId: null });
+              }}
+            >
+              Add your first customer
+            </Button>
+          </CardContent>
+        </Card>
       );
     }
     if (tab === 'entry') {
@@ -296,7 +350,6 @@ export default function App() {
         pay={db.pay}
         inv={db.inv}
         fy={db.fy}
-        message={message}
         onPreview={() => {
           setMessage('');
           setSheet({ type: 'preview' });
@@ -310,18 +363,26 @@ export default function App() {
   };
 
   return (
-    <>
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
       <Header
         customers={db.customers}
         currentId={db.cur}
         month={month}
         onSelectCustomer={handleSelectCustomer}
         onChangeMonth={handleChangeMonth}
+        mode={mode}
+        onToggleMode={handleToggleMode}
       />
 
-      {message ? <div className="global-msg">{message}</div> : null}
-
-      <main id="main">{renderMain()}</main>
+      <Container
+        component="main"
+        maxWidth="md"
+        sx={{ py: { xs: 2, sm: 3 }, pb: { xs: 12, sm: 4 } }}
+      >
+        <DesktopTabs tab={tab} onSelectTab={handleSelectTab} />
+        {renderMain()}
+      </Container>
 
       <BottomNav tab={tab} onSelectTab={handleSelectTab} />
 
@@ -375,6 +436,23 @@ export default function App() {
           onDelete={handleDeleteCustomer}
         />
       ) : null}
-    </>
+
+      <Snackbar
+        open={Boolean(message)}
+        autoHideDuration={4500}
+        onClose={() => setMessage('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{ mb: { xs: 9, sm: 2 } }}
+      >
+        <Alert
+          severity={messageSeverity(message)}
+          variant="filled"
+          onClose={() => setMessage('')}
+          sx={{ width: '100%' }}
+        >
+          {message}
+        </Alert>
+      </Snackbar>
+    </ThemeProvider>
   );
 }

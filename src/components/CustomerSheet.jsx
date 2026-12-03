@@ -1,8 +1,28 @@
 import { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Stack,
+  TextField,
+  Typography,
+  useMediaQuery,
+} from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import CloseIcon from '@mui/icons-material/Close';
 import { S } from '../constants/services.js';
 import { validateCustomerForm } from '../utils/validation.js';
 
 export default function CustomerSheet({ customer, onClose, onSave, onDelete }) {
+  const theme = useTheme();
+  const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
+
   const [name, setName] = useState(customer?.name || '');
   const [phone, setPhone] = useState(customer?.phone || '');
   const [addr, setAddr] = useState(customer?.addr || '');
@@ -63,117 +83,143 @@ export default function CustomerSheet({ customer, onClose, onSave, onDelete }) {
   };
 
   return (
-    <div
-      className="sheet"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div style={{ maxHeight: '92%', overflow: 'auto' }}>
-        <b style={{ fontSize: 18 }}>{customer ? 'Edit' : 'New'} customer</b>
+    <Dialog open onClose={onClose} fullScreen={fullScreen} fullWidth maxWidth="sm" scroll="paper">
+      <DialogTitle sx={{ pr: 6 }}>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ pr: 1 }}>
+          <Typography variant="h6" component="div" sx={{ flex: 1 }}>
+            {customer ? 'Edit customer' : 'New customer'}
+          </Typography>
+          {customer ? <Chip size="small" variant="outlined" label="Existing" /> : null}
+        </Stack>
+        <Typography variant="body2" color="text.secondary">
+          Contact details and per-cloth rates
+        </Typography>
+        <IconButton
+          aria-label="Close"
+          onClick={onClose}
+          sx={{ position: 'absolute', right: 8, top: 8 }}
+        >
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
 
-        <label>Name</label>
-        <input
-          value={name}
-          style={errors.name ? { borderColor: 'var(--bad)' } : undefined}
-          onChange={(e) => {
-            setName(e.target.value);
-            clearError('name');
-          }}
-        />
-        {errors.name ? <div className="err">{errors.name}</div> : null}
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <TextField
+            label="Name"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearError('name');
+            }}
+            error={Boolean(errors.name)}
+            helperText={errors.name}
+            required
+            autoFocus
+          />
 
-        <label>Mobile number</label>
-        <input
-          value={phone}
-          inputMode="tel"
-          style={errors.phone ? { borderColor: 'var(--bad)' } : undefined}
-          onChange={(e) => {
-            setPhone(e.target.value);
-            clearError('phone');
-          }}
-        />
-        {errors.phone ? <div className="err">{errors.phone}</div> : null}
+          <TextField
+            label="Mobile number"
+            type="tel"
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              clearError('phone');
+            }}
+            error={Boolean(errors.phone)}
+            helperText={errors.phone}
+            slotProps={{ htmlInput: { inputMode: 'tel' } }}
+          />
 
-        <label>Address</label>
-        <textarea
-          rows={2}
-          value={addr}
-          style={errors.addr ? { borderColor: 'var(--bad)' } : undefined}
-          onChange={(e) => {
-            setAddr(e.target.value);
-            clearError('addr');
-          }}
-        />
-        {errors.addr ? <div className="err">{errors.addr}</div> : null}
+          <TextField
+            label="Address"
+            value={addr}
+            onChange={(e) => {
+              setAddr(e.target.value);
+              clearError('addr');
+            }}
+            error={Boolean(errors.addr)}
+            helperText={errors.addr}
+            multiline
+            minRows={2}
+          />
 
-        <label>Secondary contact name (optional)</label>
-        <input
-          value={name2}
-          style={errors.name2 ? { borderColor: 'var(--bad)' } : undefined}
-          onChange={(e) => {
-            setName2(e.target.value);
-            clearError('name2');
-          }}
-        />
-        {errors.name2 ? <div className="err">{errors.name2}</div> : null}
+          <TextField
+            label="Secondary contact name (optional)"
+            value={name2}
+            onChange={(e) => {
+              setName2(e.target.value);
+              clearError('name2');
+            }}
+            error={Boolean(errors.name2)}
+            helperText={errors.name2}
+          />
 
-        <label>Secondary contact mobile (optional)</label>
-        <input
-          value={phone2}
-          inputMode="tel"
-          style={errors.phone2 ? { borderColor: 'var(--bad)' } : undefined}
-          onChange={(e) => {
-            setPhone2(e.target.value);
-            clearError('phone2');
-          }}
-        />
-        {errors.phone2 ? <div className="err">{errors.phone2}</div> : null}
+          <TextField
+            label="Secondary contact mobile (optional)"
+            type="tel"
+            value={phone2}
+            onChange={(e) => {
+              setPhone2(e.target.value);
+              clearError('phone2');
+            }}
+            error={Boolean(errors.phone2)}
+            helperText={errors.phone2}
+            slotProps={{ htmlInput: { inputMode: 'tel' } }}
+          />
 
-        <b style={{ display: 'block', marginTop: 14 }}>Rates per cloth (Rs.)</b>
-        <div className="grid">
-          {S.map(([key, label]) => (
-            <div key={key}>
-              <label>{label}</label>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={rates[key]}
-                style={errors[`rates.${key}`] ? { borderColor: 'var(--bad)' } : undefined}
-                onChange={(e) => {
-                  setRates((prev) => ({ ...prev, [key]: e.target.value }));
-                  clearError(`rates.${key}`);
-                }}
-              />
-              {errors[`rates.${key}`] ? <div className="err">{errors[`rates.${key}`]}</div> : null}
-            </div>
-          ))}
-        </div>
+          <Box>
+            <Typography variant="overline" color="text.secondary">
+              Rates per cloth (Rs.)
+            </Typography>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                gap: 2,
+                mt: 0.5,
+              }}
+            >
+              {S.map(([key, label]) => (
+                <TextField
+                  key={key}
+                  label={label}
+                  type="number"
+                  value={rates[key]}
+                  onChange={(e) => {
+                    setRates((prev) => ({ ...prev, [key]: e.target.value }));
+                    clearError(`rates.${key}`);
+                  }}
+                  error={Boolean(errors[`rates.${key}`])}
+                  helperText={errors[`rates.${key}`]}
+                  slotProps={{ htmlInput: { inputMode: 'decimal', min: 0, step: 'any' } }}
+                />
+              ))}
+            </Box>
+          </Box>
 
-        {errors.form ? <div className="err" style={{ marginTop: 8 }}>{errors.form}</div> : null}
+          {errors.form ? <Alert severity="error">{errors.form}</Alert> : null}
+        </Stack>
+      </DialogContent>
 
-        <div className="row" style={{ marginTop: 12 }}>
-          <button type="button" className="btn alt" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
-          {customer ? (
-            <button type="button" className="btn bad" onClick={handleDelete} disabled={saving}>
-              {confirmDelete ? 'Tap again' : 'Delete'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn"
-            style={{ flex: 1 }}
-            onClick={handleSave}
-            disabled={saving}
-          >
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
-      </div>
-    </div>
+      <DialogActions sx={{ px: 2, py: 1.5, gap: 1, flexWrap: 'wrap' }}>
+        <Button onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        {customer ? (
+          <Button color="error" onClick={handleDelete} disabled={saving}>
+            {confirmDelete ? 'Tap again to delete' : 'Delete'}
+          </Button>
+        ) : null}
+        <Button
+          variant="contained"
+          onClick={handleSave}
+          disabled={saving}
+          sx={{ ml: 'auto', flex: { xs: 1, sm: 'none' }, minWidth: { sm: 120 } }}
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
